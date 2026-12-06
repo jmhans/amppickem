@@ -12,7 +12,7 @@
 // Usage:
 //   npx tsx scripts/link-auth0-accounts.ts <path-to-auth0-export.json>              # dry run, no writes
 //   npx tsx scripts/link-auth0-accounts.ts <path-to-auth0-export.json> --apply       # actually link
-//   NODE_ENV=production npx tsx scripts/link-auth0-accounts.ts <path> --apply        # against prod
+// Runs against POSTGRES_URL from .env.local, which is always the dev database.
 
 import { config } from 'dotenv';
 config({ path: '.env.local' });

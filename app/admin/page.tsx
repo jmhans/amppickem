@@ -56,6 +56,13 @@ const ADMIN_CARDS = [
     color: 'indigo',
     icon: <path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />,
   },
+  {
+    href: '/admin/wrapped',
+    title: 'Season Wrapped',
+    description: "Preview and publish everyone's season Wrapped",
+    color: 'fuchsia',
+    icon: <path d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />,
+  },
 ] as const;
 
 const COLOR_CLASSES: Record<string, { bg: string; text: string; hoverBg: string; hoverBorder: string; hoverText: string }> = {
@@ -66,6 +73,7 @@ const COLOR_CLASSES: Record<string, { bg: string; text: string; hoverBg: string;
   teal: { bg: 'bg-teal-100', text: 'text-teal-600', hoverBg: 'group-hover:bg-teal-600', hoverBorder: 'hover:border-teal-500', hoverText: 'group-hover:text-teal-600' },
   rose: { bg: 'bg-rose-100', text: 'text-rose-600', hoverBg: 'group-hover:bg-rose-600', hoverBorder: 'hover:border-rose-500', hoverText: 'group-hover:text-rose-600' },
   indigo: { bg: 'bg-indigo-100', text: 'text-indigo-600', hoverBg: 'group-hover:bg-indigo-600', hoverBorder: 'hover:border-indigo-500', hoverText: 'group-hover:text-indigo-600' },
+  fuchsia: { bg: 'bg-fuchsia-100', text: 'text-fuchsia-600', hoverBg: 'group-hover:bg-fuchsia-600', hoverBorder: 'hover:border-fuchsia-500', hoverText: 'group-hover:text-fuchsia-600' },
 };
 
 export default async function AdminPage() {

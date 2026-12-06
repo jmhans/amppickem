@@ -1,15 +1,11 @@
 // Vercel auto-detects a "vercel-build" package.json script and runs it instead of "build" -- see
 // that script's comment for why this can't just be `drizzle-kit migrate && next build` directly.
 //
-// NODE_ENV is 'production' during EVERY Vercel build (preview deployments included, not just
-// real Production ones) -- drizzle.config.ts's dbUrl selection keys off NODE_ENV, so if
-// migrations ran unconditionally here, every preview deployment (every branch push) would run
-// `drizzle-kit migrate` against the PRODUCTION database before the code is even reviewed.
-//
-// VERCEL_ENV, unlike NODE_ENV, is actually accurate per deployment type ('production' |
-// 'preview' | 'development') -- gating on that instead means migrations only ever run for a
-// real Production deployment (i.e. a merge to the configured Production Branch), never for a
-// preview build.
+// The database comes from POSTGRES_URL, which Vercel sets per environment (Production -> prod,
+// Preview -> dev). Migrations run only for a real Production deployment (a merge to the
+// configured Production Branch), gated on VERCEL_ENV -- NOT NODE_ENV, which Vercel sets to
+// 'production' for every build, previews included. Preview builds skip migrations; the dev
+// database is migrated locally with `npm run db:migrate`.
 const { execSync } = require('child_process');
 
 if (process.env.VERCEL_ENV === 'production') {

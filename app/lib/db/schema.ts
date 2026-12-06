@@ -1,4 +1,5 @@
-import { pgSchema, serial, text, integer, timestamp, boolean, real, unique, index } from 'drizzle-orm/pg-core';
+import { pgSchema, serial, text, integer, timestamp, boolean, real, jsonb, unique, index } from 'drizzle-orm/pg-core';
+import type { WrappedContent } from '../wrapped';
 
 // Own schema so amp-pickem's tables coexist in the same Neon database/project as
 // amp-playoff-fantasy's `ampplayoffs` schema without ever colliding.
@@ -197,6 +198,22 @@ export const weeklyRecaps = ampPickemSchema.table('weekly_recaps', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
   index('weekly_recaps_season_week_idx').on(t.seasonId, t.week),
+]);
+
+// End-of-season "Wrapped" — one row per participant per season, content computed offline
+// (analysis/wrapped) and uploaded by scripts/upload-wrapped.ts, which never touches
+// publishedAt. Same draft rule as weeklyRecaps: publishedAt null = admins only; publishing
+// (publishWrapped in actions.ts) stamps every row at once and notifies everyone.
+export const wrappedReports = ampPickemSchema.table('wrapped_reports', {
+  id: serial('id').primaryKey(),
+  seasonId: integer('season_id').notNull().references(() => seasons.id, { onDelete: 'cascade' }),
+  participantId: integer('participant_id').notNull().references(() => participants.id, { onDelete: 'cascade' }),
+  content: jsonb('content').$type<WrappedContent>().notNull(),
+  publishedAt: timestamp('published_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  unique('wrapped_reports_season_participant_uniq').on(t.seasonId, t.participantId),
 ]);
 
 export const systemSettings = ampPickemSchema.table('system_settings', {

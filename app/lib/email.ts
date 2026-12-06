@@ -48,6 +48,17 @@ export async function sendPicksEmailToCommissioner(opts: {
 }
 
 /** "There's a new weekly recap" nudge email — see sendRecap in app/lib/actions.ts. */
+export async function sendWrappedEmail(opts: { participantEmail: string; name: string; url: string; test?: boolean }) {
+  await getTransporter().sendMail({
+    from: process.env.GMAIL_USER,
+    to: opts.participantEmail,
+    subject: `${opts.test ? '[Test] ' : ''}Your AMP Pick'em season Wrapped is here`,
+    text:
+      `${opts.name}, your season Wrapped is ready: your pick persona, your pick twin, ` +
+      `your most-backed team, and the bad beat you'd rather forget.\n\n${opts.url}\n\nSent from AMP Pick'em.`,
+  });
+}
+
 export async function sendRecapEmail(opts: { participantEmail: string; title: string; recapUrl: string }) {
   await getTransporter().sendMail({
     from: process.env.GMAIL_USER,

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useUser } from '@auth0/nextjs-auth0/client';
 import { isAdmin } from '@/app/lib/auth-utils';
-import { getParticipantsByAuth0Id } from '@/app/lib/actions';
+import { getParticipantsByAuth0Id, isWrappedPublished } from '@/app/lib/actions';
 import UserDisplay from './user-display';
 import FeedbackModal from './feedback-modal';
 import { lusitana } from '@/app/ui/fonts';
@@ -16,6 +16,7 @@ export default function Header() {
   // Just the first entry, matching "My Picks" being a single link — a user with
   // multiple entries still gets the full list via UserDisplay's "My Entries".
   const [myPicksParticipantId, setMyPicksParticipantId] = useState<number | null>(null);
+  const [wrappedPublished, setWrappedPublished] = useState(false);
   const userIsAdmin = !!user && isAdmin(user);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export default function Header() {
       getParticipantsByAuth0Id(user.sub).then((participants) => {
         setMyPicksParticipantId(participants[0]?.id ?? null);
       });
+      isWrappedPublished().then(setWrappedPublished);
     }
   }, [user?.sub]);
 
@@ -103,6 +105,15 @@ export default function Header() {
                   >
                     Weekly Recaps
                   </Link>
+                  {wrappedPublished && (
+                    <Link
+                      href="/wrapped"
+                      className="block px-4 py-2 text-sm font-medium text-fuchsia-700 dark:text-fuchsia-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Season Wrapped
+                    </Link>
+                  )}
                   <Link
                     href="/about"
                     className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"

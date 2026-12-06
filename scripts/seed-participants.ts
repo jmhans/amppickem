@@ -7,8 +7,7 @@
 // belong in this public repo's history).
 //
 // Usage:
-//   npx tsx scripts/seed-participants.ts            # seeds the dev DB (POSTGRES_URL_DEV)
-//   NODE_ENV=production npx tsx scripts/seed-participants.ts   # seeds prod (POSTGRES_URL/AMP_PICKEM_POSTGRES_URL)
+//   npx tsx scripts/seed-participants.ts   # seeds POSTGRES_URL from .env.local, always the dev DB
 
 import { config } from 'dotenv';
 config({ path: '.env.local' });

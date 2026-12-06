@@ -11,17 +11,19 @@ npm install
 npm run dev
 ```
 
-Requires a `.env.local` with `POSTGRES_URL`, `POSTGRES_URL_DEV`, `AUTH0_SECRET`, `APP_BASE_URL`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `CRON_SECRET` — see amp-playoff-fantasy for the shared Auth0/DB values. For the commissioner-email feature, also `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `COMMISSIONER_EMAIL` (see "Commissioner sync" below); for pick reminders, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (see "Pick reminders" below).
+Requires a `.env.local` with `POSTGRES_URL` (the **dev** database — nothing run locally ever targets prod; to work with current data, reset the dev branch from prod in Neon first), `AUTH0_SECRET`, `APP_BASE_URL`, `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `CRON_SECRET` — see amp-playoff-fantasy for the shared Auth0/DB values. For the commissioner-email feature, also `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `COMMISSIONER_EMAIL` (see "Commissioner sync" below); for pick reminders, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (see "Pick reminders" below).
 
 ## Database
 
 ```bash
 npm run db:generate   # generate a migration from app/lib/db/schema.ts
-npm run db:migrate    # apply migrations (targets POSTGRES_URL_DEV unless NODE_ENV=production)
+npm run db:migrate    # apply migrations to POSTGRES_URL (dev, locally)
 npm run db:studio     # browse the DB
 ```
 
-Production migrations run automatically on deploy: `scripts/vercel-build.js` is Vercel's auto-detected `vercel-build` script (takes over from `next build` — Vercel uses it instead if present, unless the project's Build Command is manually overridden in Settings). It runs `drizzle-kit migrate` before the build, but only when `VERCEL_ENV === 'production'` — deliberately NOT keyed off `NODE_ENV`, which Vercel sets to `'production'` for every build including preview deployments, so anything checking `NODE_ENV` alone would migrate the production database on every branch push. Preview/dev builds skip migrations entirely and just build.
+Production migrations run automatically on deploy: `scripts/vercel-build.js` is Vercel's auto-detected `vercel-build` script (takes over from `next build` — Vercel uses it instead if present, unless the project's Build Command is manually overridden in Settings). It runs `drizzle-kit migrate` before the build, but only when `VERCEL_ENV === 'production'` — deliberately NOT keyed off `NODE_ENV`, which Vercel sets to `'production'` for every build including preview deployments. Preview/dev builds skip migrations entirely and just build.
+
+Which database each environment uses is set entirely by `POSTGRES_URL` in that environment — Vercel Production points it at prod, Vercel Preview at dev, `.env.local` at dev. The code never picks a database itself.
 
 ## How it works
 

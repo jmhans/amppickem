@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { auth0 } from '@/app/lib/auth0';
 import { isEffectiveAdmin } from '@/app/lib/admin-mode';
-import { getParticipantById, getOrCreateActiveSeason, getLatestStandingsWeek } from '@/app/lib/actions';
+import { getParticipantById, getOrCreateActiveSeason, getLatestStandingsWeek, getWrappedReport } from '@/app/lib/actions';
 import PicksClientWrapper from './PicksClientWrapper';
 import ParticipantSettings from './ParticipantSettings';
 
@@ -29,6 +29,7 @@ export default async function PicksPage({
 
   const isAdminUser = await isEffectiveAdmin(session.user);
   const canEdit = participant.auth0Id === session.user.sub || isAdminUser;
+  const wrapped = await getWrappedReport(participantId);   // null unless viewable (published, or admin)
 
   return (
     <main>
@@ -45,6 +46,14 @@ export default async function PicksPage({
         <h1 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white">
           {participant.name} — Picks
         </h1>
+        {wrapped && (
+          <Link
+            href={`/wrapped/${participantId}`}
+            className="ml-auto rounded-lg bg-gradient-to-r from-purple-600 to-fuchsia-500 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:from-purple-700 hover:to-fuchsia-600"
+          >
+            Season Wrapped
+          </Link>
+        )}
       </div>
 
       {canEdit && (
