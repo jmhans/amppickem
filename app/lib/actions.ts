@@ -3,8 +3,8 @@
 import ExcelJS from 'exceljs';
 import { cookies } from 'next/headers';
 import { db } from '@/app/lib/db';
-import { participants, seasons, games, picks, systemSettings, payoutTiers, weekTemplates, pushSubscriptions, weeklyRecaps, type PickType, type PickSelection } from '@/app/lib/db/schema';
-import { eq, and, isNotNull, asc, desc, sql, lte } from 'drizzle-orm';
+import { participants, seasons, games, picks, systemSettings, payoutTiers, weekTemplates, pushSubscriptions, weeklyRecaps, wrappedReports, type PickType, type PickSelection } from '@/app/lib/db/schema';
+import { eq, and, isNotNull, asc, desc, sql, lte, inArray, type SQL } from 'drizzle-orm';
 import { auth0 } from '@/app/lib/auth0';
 import { isAdmin } from '@/app/lib/auth-utils';
 import { isEffectiveAdmin, ADMIN_MODE_COOKIE } from '@/app/lib/admin-mode';
@@ -15,7 +15,7 @@ import { computeLockThresholdFromEarliestGame, getZonedYMD } from '@/app/lib/lin
 import { FIRST_GAME_ROW, LAST_GAME_ROW } from '@/app/lib/template-layout';
 import { teamAbbrevFromFullName } from '@/app/lib/team-names';
 import { computeIncompletePicksForWeek } from '@/app/lib/picks-status';
-import { sendRecapEmail } from '@/app/lib/email';
+import { sendRecapEmail, sendWrappedEmail } from '@/app/lib/email';
 import { sendPushToParticipant } from '@/app/lib/push';
 import { computeSeasonPaces, projectWinProbability } from '@/app/lib/live-projection';
 import {
@@ -1344,7 +1344,29 @@ export async function sendRecap(id: number) {
 
   await db.update(weeklyRecaps).set({ publishedAt: new Date() }).where(eq(weeklyRecaps.id, id));
 
-  const activeParticipants = await db
+  const recapUrl = `${process.env.APP_BASE_URL}/recaps/${id}`;
+  const counts = await notifyParticipants(eq(participants.isActive, true), {
+    push: () => ({ title: 'New weekly recap', body: recap.title, url: recapUrl }),
+    email: (p) => sendRecapEmail({ participantEmail: p.email, title: recap.title, recapUrl }),
+  });
+  return { success: true as const, ...counts };
+}
+
+type NotifyRecipient = { id: number; name: string; email: string };
+
+/**
+ * Notifies the matching participants who have notifications on, per their own channel
+ * preference — push, falling back to email when they have no live subscription (same
+ * pattern as app/lib/reminders.ts). Shared by recaps and Wrapped.
+ */
+async function notifyParticipants(
+  where: SQL | undefined,
+  message: {
+    push: (p: NotifyRecipient) => { title: string; body: string; url: string };
+    email: (p: NotifyRecipient) => Promise<void>;
+  },
+) {
+  const recipients = await db
     .select({
       id: participants.id,
       name: participants.name,
@@ -1353,9 +1375,8 @@ export async function sendRecap(id: number) {
       notificationChannel: participants.notificationChannel,
     })
     .from(participants)
-    .where(eq(participants.isActive, true));
+    .where(where);
 
-  const recapUrl = `${process.env.APP_BASE_URL}/recaps/${id}`;
   let emailed = 0;
   let pushed = 0;
   let failed = 0;
@@ -1365,14 +1386,11 @@ export async function sendRecap(id: number) {
   // failure must never take down the whole batch (Promise.all rejects on the FIRST rejected
   // promise, which would silently skip notifying everyone else still pending).
   await Promise.all(
-    activeParticipants.filter((p) => p.notificationsEnabled).map(async (p) => {
+    recipients.filter((p) => p.notificationsEnabled).map(async (p) => {
+      const recipient = { id: p.id, name: p.name, email: p.email ?? '' };
       try {
         if (p.notificationChannel === 'push') {
-          const result = await sendPushToParticipant(p.id, {
-            title: 'New weekly recap',
-            body: recap.title,
-            url: recapUrl,
-          });
+          const result = await sendPushToParticipant(p.id, message.push(recipient));
           if (result.sent > 0) {
             pushed++;
             return;
@@ -1380,16 +1398,148 @@ export async function sendRecap(id: number) {
           // No live subscription (or send failed) — fall back to email rather than losing the notification.
         }
         if (p.email) {
-          await sendRecapEmail({ participantEmail: p.email, title: recap.title, recapUrl });
+          await message.email(recipient);
           emailed++;
         }
       } catch (error) {
         failed++;
         failedNames.push(p.name);
-        console.error(`Failed to notify participant ${p.id} about recap ${id}:`, error);
+        console.error(`Failed to notify participant ${p.id}:`, error);
       }
     }),
   );
 
-  return { success: true as const, emailed, pushed, failed, failedNames };
+  return { emailed, pushed, failed, failedNames };
+}
+
+// --- Season Wrapped (content computed offline — see analysis/wrapped, scripts/upload-wrapped.ts) ---
+
+function wrappedUrl(participantId: number) {
+  return `${process.env.APP_BASE_URL}/wrapped/${participantId}`;
+}
+
+/**
+ * One participant's Wrapped for the active season, or null if it doesn't exist or isn't
+ * viewable. Any logged-in league member can view a published one; drafts are admins-only
+ * (same rule as recaps).
+ */
+export async function getWrappedReport(participantId: number) {
+  const session = await auth0.getSession();
+  if (!session?.user) return null;
+
+  const [row] = await db
+    .select({
+      content: wrappedReports.content,
+      publishedAt: wrappedReports.publishedAt,
+      name: participants.name,
+      seasonName: seasons.name,
+    })
+    .from(wrappedReports)
+    .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
+    .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
+    .where(eq(wrappedReports.participantId, participantId))
+    .limit(1);
+  if (!row) return null;
+  if (!row.publishedAt && !isAdmin(session.user)) return null;
+  return row;
+}
+
+/** Everyone's persona for the /wrapped index — published only (admins also see drafts). */
+export async function getWrappedIndex() {
+  const session = await auth0.getSession();
+  if (!session?.user) return [];
+  const admin = isAdmin(session.user);
+
+  const rows = await db
+    .select({
+      participantId: wrappedReports.participantId,
+      name: participants.name,
+      content: wrappedReports.content,
+      publishedAt: wrappedReports.publishedAt,
+    })
+    .from(wrappedReports)
+    .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
+    .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
+    .orderBy(asc(participants.name));
+
+  return rows
+    .filter((r) => r.publishedAt || admin)
+    .map((r) => ({ participantId: r.participantId, name: r.name, persona: r.content.persona, published: !!r.publishedAt }));
+}
+
+/** Whether the active season's Wrapped has been published — drives the nav link. */
+export async function isWrappedPublished() {
+  const [row] = await db
+    .select({ id: wrappedReports.id })
+    .from(wrappedReports)
+    .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
+    .where(isNotNull(wrappedReports.publishedAt))
+    .limit(1);
+  return !!row;
+}
+
+/** Admin status for /admin/wrapped: every uploaded report and whether it's published. */
+export async function getWrappedStatus(seasonId: number) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return null;
+  const rows = await db
+    .select({
+      participantId: wrappedReports.participantId,
+      name: participants.name,
+      persona: sql<string>`${wrappedReports.content}->>'persona'`,
+      publishedAt: wrappedReports.publishedAt,
+      updatedAt: wrappedReports.updatedAt,
+    })
+    .from(wrappedReports)
+    .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
+    .where(eq(wrappedReports.seasonId, seasonId))
+    .orderBy(asc(participants.name));
+  const [{ active }] = await db
+    .select({ active: sql<number>`count(*)::int` })
+    .from(participants)
+    .where(eq(participants.isActive, true));
+  return { rows, activeParticipants: active };
+}
+
+/**
+ * Publishes every uploaded Wrapped for the season at once and notifies each participant with
+ * a link to their own. One-shot, like sendRecap: refuses if anything is already published.
+ */
+export async function publishWrapped(seasonId: number) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return { success: false as const, error: auth.error };
+
+  const reports = await db
+    .select({ participantId: wrappedReports.participantId, publishedAt: wrappedReports.publishedAt })
+    .from(wrappedReports)
+    .where(eq(wrappedReports.seasonId, seasonId));
+  if (reports.length === 0) return { success: false as const, error: 'No Wrapped reports uploaded yet' };
+  if (reports.some((r) => r.publishedAt)) return { success: false as const, error: 'Wrapped has already been published' };
+
+  await db.update(wrappedReports).set({ publishedAt: new Date() }).where(eq(wrappedReports.seasonId, seasonId));
+
+  const ids = reports.map((r) => r.participantId);
+  const counts = await notifyParticipants(and(eq(participants.isActive, true), inArray(participants.id, ids)), {
+    push: (p) => ({ title: 'Your season Wrapped is here', body: 'See your pick persona, pick twin, and more.', url: wrappedUrl(p.id) }),
+    email: (p) => sendWrappedEmail({ participantEmail: p.email, name: p.name, url: wrappedUrl(p.id) }),
+  });
+  return { success: true as const, ...counts };
+}
+
+/**
+ * Sends the Wrapped notification to the calling admin's own entries only, linking to their
+ * (possibly still draft) report — to check how the push/email look before publishing.
+ */
+export async function sendWrappedTest() {
+  const session = await auth0.getSession();
+  if (!session?.user || !isAdmin(session.user)) return { success: false as const, error: 'Admins only' };
+
+  const counts = await notifyParticipants(eq(participants.auth0Id, session.user.sub), {
+    push: (p) => ({ title: '[Test] Your season Wrapped is here', body: 'See your pick persona, pick twin, and more.', url: wrappedUrl(p.id) }),
+    email: (p) => sendWrappedEmail({ participantEmail: p.email, name: p.name, url: wrappedUrl(p.id), test: true }),
+  });
+  if (counts.emailed + counts.pushed === 0) {
+    return { success: false as const, error: 'Nothing sent: your entry needs notifications on with an email or push subscription' };
+  }
+  return { success: true as const, ...counts };
 }
