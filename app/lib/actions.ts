@@ -1419,6 +1419,22 @@ function wrappedUrl(participantId: number) {
 }
 
 /**
+ * Runs a Wrapped query, treating a database that doesn't have wrapped_reports yet (migration
+ * 0008 not applied — e.g. a preview pointed at a database that hasn't been migrated) as "no
+ * Wrapped" instead of an error, so Wrapped can never take down pages like /picks/[id]. Any
+ * other error still throws.
+ */
+async function withWrappedTable<T>(query: () => Promise<T>, missing: T): Promise<T> {
+  try {
+    return await query();
+  } catch (error) {
+    const e = error as { code?: string; cause?: { code?: string } };
+    if (e?.code === '42P01' || e?.cause?.code === '42P01') return missing; // 42P01 = undefined_table
+    throw error;
+  }
+}
+
+/**
  * One participant's Wrapped for the active season, or null if it doesn't exist or isn't
  * viewable. Any logged-in league member can view a published one; drafts are admins-only
  * (same rule as recaps).
@@ -1427,7 +1443,7 @@ export async function getWrappedReport(participantId: number) {
   const session = await auth0.getSession();
   if (!session?.user) return null;
 
-  const [row] = await db
+  const [row] = await withWrappedTable(() => db
     .select({
       content: wrappedReports.content,
       publishedAt: wrappedReports.publishedAt,
@@ -1438,7 +1454,7 @@ export async function getWrappedReport(participantId: number) {
     .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
     .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
     .where(eq(wrappedReports.participantId, participantId))
-    .limit(1);
+    .limit(1), []);
   if (!row) return null;
   if (!row.publishedAt && !isAdmin(session.user)) return null;
   return row;
@@ -1450,7 +1466,7 @@ export async function getWrappedIndex() {
   if (!session?.user) return [];
   const admin = isAdmin(session.user);
 
-  const rows = await db
+  const rows = await withWrappedTable(() => db
     .select({
       participantId: wrappedReports.participantId,
       name: participants.name,
@@ -1460,7 +1476,7 @@ export async function getWrappedIndex() {
     .from(wrappedReports)
     .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
     .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
-    .orderBy(asc(participants.name));
+    .orderBy(asc(participants.name)), []);
 
   return rows
     .filter((r) => r.publishedAt || admin)
@@ -1469,20 +1485,25 @@ export async function getWrappedIndex() {
 
 /** Whether the active season's Wrapped has been published — drives the nav link. */
 export async function isWrappedPublished() {
-  const [row] = await db
+  const [row] = await withWrappedTable(() => db
     .select({ id: wrappedReports.id })
     .from(wrappedReports)
     .innerJoin(seasons, and(eq(seasons.id, wrappedReports.seasonId), eq(seasons.isActive, true)))
     .where(isNotNull(wrappedReports.publishedAt))
-    .limit(1);
+    .limit(1), []);
   return !!row;
 }
 
-/** Admin status for /admin/wrapped: every uploaded report and whether it's published. */
+/**
+ * Admin status for /admin/wrapped: every uploaded report and whether it's published, plus
+ * which Neon branch this deployment is connected to (env var values aren't viewable in
+ * Vercel, so this is how to confirm a preview is really on the dev database).
+ */
 export async function getWrappedStatus(seasonId: number) {
   const auth = await requireAdmin();
   if (!auth.ok) return null;
-  const rows = await db
+  const MISSING = null;
+  const rows = await withWrappedTable(() => db
     .select({
       participantId: wrappedReports.participantId,
       name: participants.name,
@@ -1493,12 +1514,15 @@ export async function getWrappedStatus(seasonId: number) {
     .from(wrappedReports)
     .innerJoin(participants, eq(participants.id, wrappedReports.participantId))
     .where(eq(wrappedReports.seasonId, seasonId))
-    .orderBy(asc(participants.name));
+    .orderBy(asc(participants.name)), MISSING);
   const [{ active }] = await db
     .select({ active: sql<number>`count(*)::int` })
     .from(participants)
     .where(eq(participants.isActive, true));
-  return { rows, activeParticipants: active };
+  const [{ branch }] = await db.execute<{ branch: string | null }>(
+    sql`select current_setting('neon.branch_id', true) as branch`,
+  ).then((r) => r.rows);
+  return { rows: rows ?? [], tableMissing: rows === MISSING, activeParticipants: active, databaseBranch: branch };
 }
 
 /**

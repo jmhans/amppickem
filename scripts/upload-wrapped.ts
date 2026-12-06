@@ -2,10 +2,12 @@
 // into wrapped_reports. Never touches publishedAt — uploading (or re-uploading an edit) never
 // publishes, un-publishes, or re-notifies anyone; that's /admin/wrapped's "Publish" button.
 //
+// Runs against POSTGRES_URL from .env.local, which is always the dev database — local tools never
+// touch prod. (Getting content into prod is a separate step through the deployed app.)
+//
 // Usage:
-//   npx tsx scripts/upload-wrapped.ts                          # dry run against the dev DB
-//   npx tsx scripts/upload-wrapped.ts --apply                  # write to the dev DB
-//   NODE_ENV=production npx tsx scripts/upload-wrapped.ts --apply   # write to prod
+//   npx tsx scripts/upload-wrapped.ts            # dry run
+//   npx tsx scripts/upload-wrapped.ts --apply    # write
 // Options:
 //   --file <path>               default analysis/wrapped/out/wrapped-<year>.json (newest)
 //   --allow-empty-commentary    upload before commentary is written (for previewing drafts)
@@ -53,7 +55,7 @@ async function main() {
   const { wrappedContentProblems, toStoredContent } = await import('@/app/lib/wrapped');
   const { eq } = await import('drizzle-orm');
 
-  const target = process.env.NODE_ENV === 'production' ? 'PRODUCTION' : 'dev';
+  const target = 'dev';
   const input = JSON.parse(fs.readFileSync(file, 'utf-8'));
   console.log(`${file}\n  season ${input.season}, through week ${input.through_week}, ${input.participants.length} participants -> ${target} database\n`);
 

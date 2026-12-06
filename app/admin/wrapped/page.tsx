@@ -29,7 +29,17 @@ export default async function AdminWrappedPage() {
           {published ? ' · published' : ' · drafts (only admins can see them)'}. Content is built offline in
           analysis/wrapped and uploaded with scripts/upload-wrapped.ts.
         </p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Connected database (Neon branch): <span className="font-mono">{status.databaseBranch ?? 'unknown'}</span>
+        </p>
       </div>
+
+      {status.tableMissing && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-900/30 dark:border-amber-700 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
+          This database doesn&apos;t have the Wrapped table yet (migration 0008 hasn&apos;t been applied to it), so
+          Wrapped is hidden everywhere on this deployment.
+        </p>
+      )}
 
       <WrappedPublisher seasonId={season.id} canPublish={status.rows.length > 0 && !published} />
 

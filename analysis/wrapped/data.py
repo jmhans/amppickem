@@ -1,8 +1,9 @@
 """Read-only pull of the active season's picks, games, and participants.
 
-Connects to the same database the site uses (POSTGRES_URL in the repo's .env.local) with the
-session forced read-only, and caches results as parquet under out/cache so re-running the
-analysis doesn't touch the database. Pass refresh=True (build.py --refresh) to re-pull.
+Connects to POSTGRES_URL from the repo's .env.local — always the DEV database; local tools never
+touch prod. For current-season data, reset the dev branch from prod in Neon first, then run
+build.py --refresh. The session is forced read-only, and results are cached as parquet under
+out/cache so re-running the analysis doesn't touch the database.
 """
 from __future__ import annotations
 
