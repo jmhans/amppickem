@@ -232,7 +232,7 @@ export function computeSeasonStandings(
   // is fully graded — showing a running "leader" mid-season would just be whoever's had
   // the roughest few weeks so far, not a meaningful standing, so withhold the payout
   // (the Lost Picks *count* column is unaffected — this only zeroes its $ contribution).
-  const seasonComplete = weekComplete[payoutConfig.lastWeek] === true;
+  const seasonComplete = uptoWeek >= payoutConfig.lastWeek && weekComplete[payoutConfig.lastWeek] === true;
   const maxLostPicks = Math.max(0, ...current.map((r) => r.totals.lostPicks));
   const lostPicksLeaders = seasonComplete && maxLostPicks > 0 ? current.filter((r) => r.totals.lostPicks === maxLostPicks) : [];
   const lostPicksSharePerLeader = lostPicksLeaders.length > 0 ? payoutConfig.lostPicksPrizeAmount / lostPicksLeaders.length : 0;
@@ -277,7 +277,7 @@ export function computeSeasonStandings(
       gamesBack,
       rankChange,
       weeklyWins,
-      curWonDollars: skinsDollars + lostPicksDollars + tierPayout.amount,
+      curWonDollars: skinsDollars + lostPicksDollars + (seasonComplete ? tierPayout.amount : 0),
       isSeasonPayoutPosition: tierPayout.eligible,
     };
   });
