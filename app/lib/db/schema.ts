@@ -46,14 +46,15 @@ export const seasons = ampPickemSchema.table('seasons', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// Admin-configured season-end payout tiers — e.g. rank 1 gets 20% of the remainder pool,
-// rank 2 gets 15%, etc. See app/lib/standings-calc.ts for how the remainder pool itself is
+// Admin-configured season-end payout tiers can be a percentage or a fixed dollar amount.
+// See app/lib/standings-calc.ts for how the remainder pool itself is
 // computed (total entry fees minus the skins pool minus the lost-picks prize).
 export const payoutTiers = ampPickemSchema.table('payout_tiers', {
   id: serial('id').primaryKey(),
   seasonId: integer('season_id').notNull().references(() => seasons.id, { onDelete: 'cascade' }),
   rank: integer('rank').notNull(), // 1 = first place
   percentage: real('percentage').notNull(), // 0-100
+  fixedAmount: real('fixed_amount'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   unique('payout_tiers_season_rank_uniq').on(t.seasonId, t.rank),

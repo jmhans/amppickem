@@ -1,0 +1,1 @@
+ALTER TABLE "amppickem"."payout_tiers" ADD COLUMN "fixed_amount" real;

@@ -673,7 +673,7 @@ export async function getStandingsRawData(seasonId: number): Promise<StandingsRa
     db.select({ id: participants.id, name: participants.name }).from(participants).where(eq(participants.isActive, true)),
     db.select({ participantId: picks.participantId, week: picks.week, result: picks.result }).from(picks).where(eq(picks.seasonId, seasonId)),
     db.select({ week: games.week, isFinal: games.isFinal, gameTime: games.gameTime }).from(games).where(eq(games.seasonId, seasonId)),
-    db.select({ rank: payoutTiers.rank, percentage: payoutTiers.percentage }).from(payoutTiers).where(eq(payoutTiers.seasonId, seasonId)),
+    db.select({ rank: payoutTiers.rank, percentage: payoutTiers.percentage, fixedAmount: payoutTiers.fixedAmount }).from(payoutTiers).where(eq(payoutTiers.seasonId, seasonId)),
   ]);
 
   if (!season) throw new Error('Season not found');
@@ -803,9 +803,17 @@ export async function getPayoutTiers(seasonId: number) {
 }
 
 /** Replace-all: admin submits the full tier list each time (small list, simpler than diffing). */
-export async function setPayoutTiers(seasonId: number, tiers: { rank: number; percentage: number }[]) {
+export async function setPayoutTiers(seasonId: number, tiers: { rank: number; percentage: number; fixedAmount: number | null }[]) {
   const auth = await requireAdmin();
   if (!auth.ok) return { success: false, error: auth.error };
+
+  if (!Array.isArray(tiers) || tiers.some((t) =>
+    !Number.isInteger(t.rank) || t.rank < 1 ||
+    !Number.isFinite(t.percentage) || t.percentage < 0 || t.percentage > 100 ||
+    (t.fixedAmount !== null && (!Number.isFinite(t.fixedAmount) || t.fixedAmount < 0))
+  ) || new Set(tiers.map((t) => t.rank)).size !== tiers.length) {
+    return { success: false, error: 'Payout tiers require unique positive ranks and valid non-negative amounts (percentages up to 100).' };
+  }
 
   // db.transaction is unsupported on the neon-http driver (throws "No
   // transactions support in neon-http driver" every time) — db.batch is the
@@ -816,7 +824,7 @@ export async function setPayoutTiers(seasonId: number, tiers: { rank: number; pe
   } else {
     await db.batch([
       db.delete(payoutTiers).where(eq(payoutTiers.seasonId, seasonId)),
-      db.insert(payoutTiers).values(tiers.map((t) => ({ seasonId, rank: t.rank, percentage: t.percentage }))),
+      db.insert(payoutTiers).values(tiers.map((t) => ({ seasonId, rank: t.rank, percentage: t.percentage, fixedAmount: t.fixedAmount }))),
     ]);
   }
   return { success: true };

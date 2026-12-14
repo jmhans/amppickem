@@ -21,7 +21,7 @@ export default async function AdminSeasonsPage() {
         Season Settings
       </h1>
 
-      <SeasonSettings season={season} initialTiers={tiers.map((t) => ({ rank: t.rank, percentage: t.percentage }))} />
+      <SeasonSettings season={season} initialTiers={tiers.map((t) => ({ rank: t.rank, percentage: t.percentage, fixedAmount: t.fixedAmount }))} />
     </main>
   );
 }
