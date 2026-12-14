@@ -808,7 +808,7 @@ export async function setPayoutTiers(seasonId: number, tiers: { rank: number; pe
   if (!auth.ok) return { success: false, error: auth.error };
 
   if (!Array.isArray(tiers) || tiers.some((t) =>
-    !Number.isInteger(t.rank) || t.rank < 1 ||
+    !t || typeof t !== 'object' || !Number.isInteger(t.rank) || t.rank < 1 ||
     !Number.isFinite(t.percentage) || t.percentage < 0 || t.percentage > 100 ||
     (t.fixedAmount !== null && (!Number.isFinite(t.fixedAmount) || t.fixedAmount < 0))
   ) || new Set(tiers.map((t) => t.rank)).size !== tiers.length) {
