@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { Fragment, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { claimParticipantAccount } from '@/app/lib/actions';
@@ -19,6 +19,7 @@ type Row = {
   rankChange: number | null;
   weeklyWins: number;
   curWonDollars: number;
+  isSeasonPayoutPosition: boolean;
 };
 
 function formatGB(gb: number | null): string {
@@ -88,7 +89,8 @@ export default function SeasonStandingsTable({
 
       {/* Mobile: stacked cards */}
       <div className="md:hidden space-y-3">
-        {rows.map((row) => (
+        {rows.map((row, i) => (
+          <Fragment key={row.participantId}>
           <div key={row.participantId} className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -115,6 +117,14 @@ export default function SeasonStandingsTable({
               </button>
             )}
           </div>
+          {row.isSeasonPayoutPosition && !rows[i + 1]?.isSeasonPayoutPosition && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-green-700 dark:text-green-400">
+              <span className="h-0.5 flex-1 bg-green-600 dark:bg-green-400" />
+              Season payout cutoff
+              <span className="h-0.5 flex-1 bg-green-600 dark:bg-green-400" />
+            </div>
+          )}
+          </Fragment>
         ))}
       </div>
 
@@ -138,8 +148,9 @@ export default function SeasonStandingsTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-            {rows.map((row) => (
-              <tr key={row.participantId}>
+            {rows.map((row, i) => (
+              <Fragment key={row.participantId}>
+              <tr>
                 <td className="px-4 py-3 text-sm text-gray-500">{row.rank}</td>
                 <td className="px-4 py-3 text-sm">
                   <Name row={row} />
@@ -166,6 +177,14 @@ export default function SeasonStandingsTable({
                   )}
                 </td>
               </tr>
+              {row.isSeasonPayoutPosition && !rows[i + 1]?.isSeasonPayoutPosition && (
+                <tr>
+                  <td colSpan={12} className="border-t-2 border-green-600 dark:border-green-400 px-4 py-1 text-center text-xs font-semibold text-green-700 dark:text-green-400">
+                    Season payout cutoff
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             ))}
             {rows.length === 0 && (
               <tr>
