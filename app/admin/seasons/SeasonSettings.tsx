@@ -18,7 +18,7 @@ type Season = {
   lostPicksPrizeAmount: number;
 };
 
-type Tier = { rank: number; percentage: number };
+type Tier = { rank: number; percentage: number; fixedAmount: number | null };
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -47,19 +47,19 @@ export default function SeasonSettings({ season, initialTiers }: { season: Seaso
   const [entryFee, setEntryFee] = useState(season.entryFee);
   const [weeklyPotPerWeek, setWeeklyPotPerWeek] = useState(season.weeklyPotPerWeek);
   const [lostPicksPrizeAmount, setLostPicksPrizeAmount] = useState(season.lostPicksPrizeAmount);
-  const [tiers, setTiers] = useState<Tier[]>(initialTiers.length > 0 ? initialTiers : [{ rank: 1, percentage: 0 }]);
+  const [tiers, setTiers] = useState<Tier[]>(initialTiers.length > 0 ? initialTiers : [{ rank: 1, percentage: 0, fixedAmount: null }]);
   const [isPending, startTransition] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
 
-  const tierTotal = tiers.reduce((a, t) => a + t.percentage, 0);
+  const tierTotal = tiers.reduce((a, t) => a + (t.fixedAmount === null ? t.percentage : 0), 0);
 
-  function updateTier(index: number, field: keyof Tier, value: number) {
+  function updateTier(index: number, field: keyof Tier, value: number | null) {
     setTiers((prev) => prev.map((t, i) => (i === index ? { ...t, [field]: value } : t)));
   }
 
   function addTier() {
     const nextRank = Math.max(0, ...tiers.map((t) => t.rank)) + 1;
-    setTiers((prev) => [...prev, { rank: nextRank, percentage: 0 }]);
+    setTiers((prev) => [...prev, { rank: nextRank, percentage: 0, fixedAmount: null }]);
   }
 
   function removeTier(index: number) {
@@ -144,15 +144,17 @@ export default function SeasonSettings({ season, initialTiers }: { season: Seaso
           </span>
         </div>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Percentage of the remainder pool (total entry fees minus the weekly skins pool minus the Lost Picks prize) paid to each season-standings rank.
+          Each rank receives a fixed dollar amount or a percentage of the remainder pool (total entry fees minus the weekly skins pool minus the Lost Picks prize). Percentage tiers use the full remainder, without subtracting fixed tiers.
         </p>
 
         <div className="mt-4 space-y-2">
           {tiers.map((tier, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <span className="w-16 text-sm text-gray-500">Rank</span>
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-gray-500">Rank</span>
               <input
                 type="number"
+                min="1"
+                aria-label={`Tier ${i + 1} rank`}
                 value={tier.rank}
                 onChange={(e) => updateTier(i, 'rank', Number(e.target.value))}
                 className="w-20 rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white px-2 py-1.5 text-sm"
@@ -160,12 +162,24 @@ export default function SeasonSettings({ season, initialTiers }: { season: Seaso
               <span className="text-sm text-gray-500">gets</span>
               <input
                 type="number"
-                step="0.1"
-                value={tier.percentage}
-                onChange={(e) => updateTier(i, 'percentage', Number(e.target.value))}
+                min="0"
+                step="0.01"
+                aria-label={`Tier ${i + 1} payout`}
+                value={tier.fixedAmount ?? tier.percentage}
+                onChange={(e) => updateTier(i, tier.fixedAmount === null ? 'percentage' : 'fixedAmount', Number(e.target.value))}
                 className="w-24 rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white px-2 py-1.5 text-sm"
               />
-              <span className="text-sm text-gray-500">%</span>
+              <select
+                aria-label={`Tier ${i + 1} payout type`}
+                value={tier.fixedAmount === null ? 'percentage' : 'fixed'}
+                onChange={(e) => setTiers((prev) => prev.map((t, j) => j !== i ? t : e.target.value === 'fixed'
+                  ? { ...t, fixedAmount: t.percentage, percentage: 0 }
+                  : { ...t, percentage: t.fixedAmount ?? 0, fixedAmount: null }))}
+                className="rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-900 dark:text-white px-2 py-1.5 text-sm"
+              >
+                <option value="percentage">% of remainder</option>
+                <option value="fixed">$ fixed</option>
+              </select>
               <button
                 type="button"
                 onClick={() => removeTier(i)}

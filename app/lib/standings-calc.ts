@@ -135,6 +135,7 @@ export interface SeasonStandingsRow extends StandingsTotals {
   rankChange: number | null; // previousRank - currentRank; null if no previous week to compare
   weeklyWins: number; // skins won so far
   curWonDollars: number;
+  isSeasonPayoutPosition: boolean;
 }
 
 /** All weeks (<=uptoWeek) that have skins awarded, keyed by week, each value the winning participantIds. */
@@ -184,6 +185,7 @@ function computeStandingsForWeeks(
 export interface PayoutTierConfig {
   rank: number;
   percentage: number;
+  fixedAmount: number | null;
 }
 
 export interface PayoutConfig {
@@ -230,7 +232,7 @@ export function computeSeasonStandings(
   // is fully graded — showing a running "leader" mid-season would just be whoever's had
   // the roughest few weeks so far, not a meaningful standing, so withhold the payout
   // (the Lost Picks *count* column is unaffected — this only zeroes its $ contribution).
-  const seasonComplete = weekComplete[payoutConfig.lastWeek] === true;
+  const seasonComplete = uptoWeek >= payoutConfig.lastWeek && weekComplete[payoutConfig.lastWeek] === true;
   const maxLostPicks = Math.max(0, ...current.map((r) => r.totals.lostPicks));
   const lostPicksLeaders = seasonComplete && maxLostPicks > 0 ? current.filter((r) => r.totals.lostPicks === maxLostPicks) : [];
   const lostPicksSharePerLeader = lostPicksLeaders.length > 0 ? payoutConfig.lostPicksPrizeAmount / lostPicksLeaders.length : 0;
@@ -242,7 +244,7 @@ export function computeSeasonStandings(
   const fullSeasonSkinsPool = payoutConfig.weeklyPotPerWeek * payoutConfig.numWeeksInSeason;
   const remainderPool = payoutConfig.entryFee * participantIds.length - fullSeasonSkinsPool - payoutConfig.lostPicksPrizeAmount;
   const sortedTiers = [...payoutConfig.tiers].sort((a, b) => a.rank - b.rank);
-  // Group participants by rank so a tied rank spanning multiple tier rows splits the summed percentage evenly.
+  // Group participants by rank so a tie splits the combined value of the tiers it spans.
   const rankGroups = new Map<number, number[]>();
   for (const r of current) {
     const arr = rankGroups.get(r.rank) ?? [];
@@ -250,13 +252,13 @@ export function computeSeasonStandings(
     rankGroups.set(r.rank, arr);
   }
 
-  function tierPayoutForRank(rank: number): number {
+  function tierPayoutForRank(rank: number): { amount: number; eligible: boolean } {
     const group = rankGroups.get(rank) ?? [];
-    if (group.length === 0) return 0;
+    if (group.length === 0) return { amount: 0, eligible: false };
     const spannedTiers = sortedTiers.filter((t) => t.rank >= rank && t.rank < rank + group.length);
-    const totalPct = spannedTiers.reduce((a, t) => a + t.percentage, 0);
-    if (totalPct === 0) return 0;
-    return (remainderPool * totalPct) / 100 / group.length;
+    const amount = spannedTiers.reduce((a, t) => a + (t.fixedAmount ?? remainderPool * t.percentage / 100), 0);
+    const eligible = spannedTiers.some((t) => (t.fixedAmount ?? t.percentage) > 0);
+    return { amount: amount / group.length, eligible };
   }
 
   return current.map(({ rank, totals }) => {
@@ -267,7 +269,7 @@ export function computeSeasonStandings(
 
     const skinsDollars = weeklyWins * sharePerSkin;
     const lostPicksDollars = lostPicksLeaders.some((l) => l.totals.participantId === totals.participantId) ? lostPicksSharePerLeader : 0;
-    const tierDollars = tierPayoutForRank(rank);
+    const tierPayout = tierPayoutForRank(rank);
 
     return {
       ...totals,
@@ -275,7 +277,8 @@ export function computeSeasonStandings(
       gamesBack,
       rankChange,
       weeklyWins,
-      curWonDollars: skinsDollars + lostPicksDollars + tierDollars,
+      curWonDollars: skinsDollars + lostPicksDollars + (seasonComplete ? tierPayout.amount : 0),
+      isSeasonPayoutPosition: tierPayout.eligible,
     };
   });
 }
